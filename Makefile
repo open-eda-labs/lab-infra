@@ -27,20 +27,23 @@ up:
 	  --from-literal=influx-password=$$(openssl rand -hex 16) \
 	  --from-literal=influx-token=$$(openssl rand -hex 32) \
 	  --from-literal=grafana-password=$$(openssl rand -hex 16)
-	# MinIO e intake-adapter: o adapter usa a credencial root do MinIO, então as duas vêm do mesmo par. Faltando o minio-credentials, ele nasce com par novo e o intake-adapter é reescrito no lugar (replace) com esse par, mantendo o intake-secret; o adapter nunca é apagado. Nunca usa apply: a anotação last-applied guardaria os valores.
+	# MinIO e intake-adapter: o adapter usa a credencial root do MinIO, então as duas vêm do mesmo par. Faltando o minio-credentials, ele nasce com par novo; a cada subida, se o par do adapter difere do minio-credentials (ou o adapter falta), o intake-adapter é reescrito no lugar (replace) com esse par, mantendo o intake-secret; o adapter nunca é apagado. Nunca usa apply: a anotação last-applied guardaria os valores.
 	M=$$(kubectl -n lab get secret minio-credentials --ignore-not-found -o name) || exit 1; \
 	A=$$(kubectl -n lab get secret intake-adapter --ignore-not-found -o name) || exit 1; \
-	if [ -z "$$M" ] || [ -z "$$A" ]; then \
-	  S=; V=create; if [ -n "$$A" ]; then \
-	    V=replace; \
-	    R=$$(kubectl -n lab get secret intake-adapter -o jsonpath='{.data.intake-secret}') || exit 1; \
-	    [ -n "$$R" ] || { echo "Secret intake-adapter sem a chave intake-secret: corrija à mão (README)" >&2; exit 1; }; \
-	    S=$$(printf %s "$$R" | base64 -d) || exit 1; \
-	  fi; \
-	  [ -n "$$M" ] || kubectl -n lab create secret generic minio-credentials \
-	    --from-literal=root-user=intake --from-literal=root-password=$$(openssl rand -hex 16) || exit 1; \
-	  U=$$(kubectl -n lab get secret minio-credentials -o jsonpath='{.data.root-user}') || exit 1; \
-	  P=$$(kubectl -n lab get secret minio-credentials -o jsonpath='{.data.root-password}') || exit 1; \
+	S=; V=create; AK=; SK=; if [ -n "$$A" ]; then \
+	  V=replace; \
+	  R=$$(kubectl -n lab get secret intake-adapter -o jsonpath='{.data.intake-secret}') || exit 1; \
+	  [ -n "$$R" ] || { echo "Secret intake-adapter sem a chave intake-secret: corrija à mão (README)" >&2; exit 1; }; \
+	  S=$$(printf %s "$$R" | base64 -d) || exit 1; \
+	  AK=$$(kubectl -n lab get secret intake-adapter -o jsonpath='{.data.minio-access-key}') || exit 1; \
+	  SK=$$(kubectl -n lab get secret intake-adapter -o jsonpath='{.data.minio-secret-key}') || exit 1; \
+	fi; \
+	[ -n "$$M" ] || kubectl -n lab create secret generic minio-credentials \
+	  --from-literal=root-user=intake --from-literal=root-password=$$(openssl rand -hex 16) || exit 1; \
+	U=$$(kubectl -n lab get secret minio-credentials -o jsonpath='{.data.root-user}') || exit 1; \
+	P=$$(kubectl -n lab get secret minio-credentials -o jsonpath='{.data.root-password}') || exit 1; \
+	[ -n "$$U" ] && [ -n "$$P" ] || { echo "Secret minio-credentials sem root-user ou root-password: corrija à mão (README)" >&2; exit 1; }; \
+	if [ "$$AK" != "$$U" ] || [ "$$SK" != "$$P" ]; then \
 	  kubectl -n lab create secret generic intake-adapter --dry-run=client -o yaml \
 	    "--from-literal=intake-secret=$${S:-$$(openssl rand -hex 32)}" \
 	    "--from-literal=minio-access-key=$$(printf %s "$$U" | base64 -d)" \
