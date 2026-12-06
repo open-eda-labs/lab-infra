@@ -28,14 +28,19 @@ up:
 	  --from-literal=influx-token=$$(openssl rand -hex 32) \
 	  --from-literal=grafana-password=$$(openssl rand -hex 16)
 	# MinIO e intake-adapter: o adapter usa a credencial root do MinIO, então as duas vêm do mesmo par: recriar o minio-credentials recria também o intake-adapter (mantendo o intake-secret, se legível).
-	if ! kubectl -n lab get secret minio-credentials >/dev/null 2>&1; then \
-	  S=$$(kubectl -n lab get secret intake-adapter -o jsonpath='{.data.intake-secret}' 2>/dev/null | base64 -d); \
-	  kubectl -n lab delete secret intake-adapter --ignore-not-found; \
+	M=$$(kubectl -n lab get secret minio-credentials --ignore-not-found -o name) || exit 1; \
+	if [ -z "$$M" ]; then \
+	  A=$$(kubectl -n lab get secret intake-adapter --ignore-not-found -o name) || exit 1; \
+	  S=; if [ -n "$$A" ]; then \
+	    R=$$(kubectl -n lab get secret intake-adapter -o jsonpath='{.data.intake-secret}') || exit 1; \
+	    S=$$(printf %s "$$R" | base64 -d); \
+	  fi; \
+	  kubectl -n lab delete secret intake-adapter --ignore-not-found || exit 1; \
 	  kubectl -n lab create secret generic minio-credentials \
 	    --from-literal=root-user=intake --from-literal=root-password=$$(openssl rand -hex 16) || exit 1; \
 	fi; \
 	kubectl -n lab get secret intake-adapter >/dev/null 2>&1 || kubectl -n lab create secret generic intake-adapter \
-	  --from-literal=intake-secret=$${S:-$$(openssl rand -hex 32)} \
+	  "--from-literal=intake-secret=$${S:-$$(openssl rand -hex 32)}" \
 	  --from-literal=minio-access-key=$$(kubectl -n lab get secret minio-credentials -o jsonpath='{.data.root-user}' | base64 -d) \
 	  --from-literal=minio-secret-key=$$(kubectl -n lab get secret minio-credentials -o jsonpath='{.data.root-password}' | base64 -d)
 	kubectl apply -k k8s
