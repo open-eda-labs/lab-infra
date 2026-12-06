@@ -27,9 +27,17 @@ up:
 	  --from-literal=influx-password=$$(openssl rand -hex 16) \
 	  --from-literal=influx-token=$$(openssl rand -hex 32) \
 	  --from-literal=grafana-password=$$(openssl rand -hex 16)
+	# MinIO e intake-adapter: o adapter usa a credencial root do MinIO, então as duas vêm do mesmo par (o do Secret existente, se houver).
+	kubectl -n lab get secret minio-credentials >/dev/null 2>&1 || kubectl -n lab create secret generic minio-credentials \
+	  --from-literal=root-user=intake --from-literal=root-password=$$(openssl rand -hex 16)
+	kubectl -n lab get secret intake-adapter >/dev/null 2>&1 || kubectl -n lab create secret generic intake-adapter \
+	  --from-literal=intake-secret=$$(openssl rand -hex 32) \
+	  --from-literal=minio-access-key=$$(kubectl -n lab get secret minio-credentials -o jsonpath='{.data.root-user}' | base64 -d) \
+	  --from-literal=minio-secret-key=$$(kubectl -n lab get secret minio-credentials -o jsonpath='{.data.root-password}' | base64 -d)
 	kubectl apply -k k8s
 	test "$$(kubectl -n argo get deploy argo-server -o jsonpath={.spec.replicas})" = 2 || { echo "o patch de 2 réplicas do argo-server não pegou"; exit 1; }
-	for d in argo/workflow-controller argo/argo-server lab/influxdb lab/grafana lab/mlflow; do kubectl -n $${d%%/*} rollout status deploy/$${d##*/} --timeout=300s || exit 1; done
+	for d in argo/workflow-controller argo/argo-server lab/influxdb lab/grafana lab/mlflow lab/minio; do kubectl -n $${d%%/*} rollout status deploy/$${d##*/} --timeout=300s || exit 1; done
+	@echo "intake-adapter não é esperado: a imagem ainda não foi publicada (README). Depois de publicar: kubectl -n lab rollout status deploy/intake-adapter"
 
 down:
 	if [ -x /usr/local/bin/k3s-uninstall.sh ]; then sudo /usr/local/bin/k3s-uninstall.sh; fi

@@ -69,7 +69,7 @@ Não incluídos (opcionais de P2, fora do caminho mínimo): LiteLLM, Postgres, O
 
 ## MinIO e intake-adapter
 
-Os Secrets abaixo **não são criados pelo `make up`** e nunca entram no Git; crie antes de aplicar (o `Makefile` não foi alterado). Os valores são exemplos de geração:
+O `make up` cria os Secrets `minio-credentials` e `intake-adapter` se ainda não existem (valores com `openssl rand`, nunca no Git; a chave do MinIO do adapter é a mesma do `minio-credentials`). Os comandos manuais abaixo são a referência do formato (use-os para recriar ou rotacionar):
 
 ```sh
 MINIO_USER=intake; MINIO_PASS=$(openssl rand -hex 16)
@@ -83,7 +83,7 @@ Kill switch: o arquivo `kill` no ConfigMap `intake-flags`; ausente = desligado. 
 
 Atalhos registrados nos manifests (`shortcut:`): `INTAKE_ARGO_INSECURE=true` porque o certificado do Argo Server é autoassinado no laboratório; o app usa a credencial root do MinIO; token de ServiceAccount sem expiração; MinIO sem TLS nem NetworkPolicy própria.
 
-Sem imagem publicada do `intake-adapter`, o Deployment fica em `ImagePullBackOff`: publique e troque `newTag` e `digest` em `k8s/kustomization.yaml`. Nada disso foi aplicado em cluster. Validado só com kubeconform (`-strict`, Kubernetes 1.37.2) em `minio.yaml` e `intake-adapter.yaml`; `kubectl` não existe nesta sessão e o `kustomize build` não foi rodado, então os `images:` novos nunca foram renderizados. Não verificado: o initContainer presume `mkdir` na imagem do MinIO; o modo de autenticação client do Argo Server aceitar o token de ServiceAccount e o RBAC mínimo bastar para `SubmitWorkflow`; o UID 65532 casar com a imagem do adapter; a política de rede em cluster.
+Sem imagem publicada do `intake-adapter`, o Deployment fica em `ImagePullBackOff` e o `make up` não o espera (só o `minio`; imprime um aviso): publique e troque `newTag` e `digest` em `k8s/kustomization.yaml`. Nada disso foi aplicado em cluster. Validado só com kubeconform (`-strict`, Kubernetes 1.37.2) em `minio.yaml` e `intake-adapter.yaml`; `kubectl` não existe nesta sessão e o `kustomize build` não foi rodado, então os `images:` novos nunca foram renderizados. Não verificado: o initContainer presume `mkdir` na imagem do MinIO; o modo de autenticação client do Argo Server aceitar o token de ServiceAccount e o RBAC mínimo bastar para `SubmitWorkflow`; o UID 65532 casar com a imagem do adapter; a política de rede em cluster.
 
 ## Demo-service e InfluxDB
 
