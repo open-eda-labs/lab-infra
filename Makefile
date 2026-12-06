@@ -27,22 +27,25 @@ up:
 	  --from-literal=influx-password=$$(openssl rand -hex 16) \
 	  --from-literal=influx-token=$$(openssl rand -hex 32) \
 	  --from-literal=grafana-password=$$(openssl rand -hex 16)
-	# MinIO e intake-adapter: o adapter usa a credencial root do MinIO, então as duas vêm do mesmo par: recriar o minio-credentials recria também o intake-adapter (mantendo o intake-secret, se legível).
+	# MinIO e intake-adapter: o adapter usa a credencial root do MinIO, então as duas vêm do mesmo par. Faltando o minio-credentials, ele nasce com par novo e o intake-adapter é reescrito no lugar (replace) com esse par, mantendo o intake-secret; o adapter nunca é apagado. Nunca usa apply: a anotação last-applied guardaria os valores.
 	M=$$(kubectl -n lab get secret minio-credentials --ignore-not-found -o name) || exit 1; \
-	if [ -z "$$M" ]; then \
-	  A=$$(kubectl -n lab get secret intake-adapter --ignore-not-found -o name) || exit 1; \
-	  S=; if [ -n "$$A" ]; then \
+	A=$$(kubectl -n lab get secret intake-adapter --ignore-not-found -o name) || exit 1; \
+	if [ -z "$$M" ] || [ -z "$$A" ]; then \
+	  S=; V=create; if [ -n "$$A" ]; then \
+	    V=replace; \
 	    R=$$(kubectl -n lab get secret intake-adapter -o jsonpath='{.data.intake-secret}') || exit 1; \
-	    S=$$(printf %s "$$R" | base64 -d); \
+	    [ -n "$$R" ] || { echo "Secret intake-adapter sem a chave intake-secret: corrija à mão (README)" >&2; exit 1; }; \
+	    S=$$(printf %s "$$R" | base64 -d) || exit 1; \
 	  fi; \
-	  kubectl -n lab delete secret intake-adapter --ignore-not-found || exit 1; \
-	  kubectl -n lab create secret generic minio-credentials \
+	  [ -n "$$M" ] || kubectl -n lab create secret generic minio-credentials \
 	    --from-literal=root-user=intake --from-literal=root-password=$$(openssl rand -hex 16) || exit 1; \
-	fi; \
-	kubectl -n lab get secret intake-adapter >/dev/null 2>&1 || kubectl -n lab create secret generic intake-adapter \
-	  "--from-literal=intake-secret=$${S:-$$(openssl rand -hex 32)}" \
-	  --from-literal=minio-access-key=$$(kubectl -n lab get secret minio-credentials -o jsonpath='{.data.root-user}' | base64 -d) \
-	  --from-literal=minio-secret-key=$$(kubectl -n lab get secret minio-credentials -o jsonpath='{.data.root-password}' | base64 -d)
+	  U=$$(kubectl -n lab get secret minio-credentials -o jsonpath='{.data.root-user}') || exit 1; \
+	  P=$$(kubectl -n lab get secret minio-credentials -o jsonpath='{.data.root-password}') || exit 1; \
+	  kubectl -n lab create secret generic intake-adapter --dry-run=client -o yaml \
+	    "--from-literal=intake-secret=$${S:-$$(openssl rand -hex 32)}" \
+	    "--from-literal=minio-access-key=$$(printf %s "$$U" | base64 -d)" \
+	    "--from-literal=minio-secret-key=$$(printf %s "$$P" | base64 -d)" | kubectl -n lab $$V -f - || exit 1; \
+	fi
 	kubectl apply -k k8s
 	test "$$(kubectl -n argo get deploy argo-server -o jsonpath={.spec.replicas})" = 2 || { echo "o patch de 2 réplicas do argo-server não pegou"; exit 1; }
 	for d in argo/workflow-controller argo/argo-server lab/influxdb lab/grafana lab/mlflow lab/minio; do kubectl -n $${d%%/*} rollout status deploy/$${d##*/} --timeout=300s || exit 1; done

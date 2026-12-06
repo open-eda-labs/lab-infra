@@ -69,7 +69,7 @@ Não incluídos (opcionais de P2, fora do caminho mínimo): LiteLLM, Postgres, O
 
 ## MinIO e intake-adapter
 
-O `make up` cria os Secrets `minio-credentials` e `intake-adapter` se ainda não existem (valores com `openssl rand`, nunca no Git; a chave do MinIO do adapter é a mesma do `minio-credentials`). Os comandos manuais abaixo são a referência do formato (use-os para recriar ou rotacionar):
+O `make up` cria os Secrets `minio-credentials` e `intake-adapter` se ainda não existem (valores com `openssl rand`, nunca no Git; a chave do MinIO do adapter é a mesma do `minio-credentials`). Se só o `minio-credentials` falta, ele nasce com par novo e o `intake-adapter` é reescrito no lugar com esse par, mantendo o `intake-secret`; se o `intake-adapter` existe sem a chave `intake-secret`, o `make up` para com erro. Os comandos manuais abaixo são a referência do formato (use-os para recriar ou rotacionar):
 
 ```sh
 MINIO_USER=intake; MINIO_PASS=$(openssl rand -hex 16)
