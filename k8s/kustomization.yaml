@@ -7,6 +7,8 @@ resources:
   - influxdb.yaml
   - grafana.yaml
   - mlflow.yaml
+  - minio.yaml
+  - intake-adapter.yaml
   - networkpolicy.yaml
 
 replicas:
@@ -23,3 +25,9 @@ images:
   - name: ghcr.io/mlflow/mlflow
     newTag: v3.18.0
     digest: sha256:257204c77980b0f3450a26eb6089e487603fcdd4509529eadaf88f90669f5c13
+  # MinIO: tag e digest NÃO conferidos (quay.io e Docker Hub exigiram autenticação em 2026-12-06); digest pendente.
+  - name: quay.io/minio/minio
+    newTag: RELEASE.2025-09-07T16-13-09Z
+  # intake-adapter: pendente, imagem não publicada (o CI só builda). Tag provisória; trocar por tag + digest após a primeira publicação.
+  - name: ghcr.io/open-eda-labs/intake-adapter
+    newTag: pendente

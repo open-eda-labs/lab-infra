@@ -1,0 +1,178 @@
+# intake-adapter: recebe o webhook do Grafana (POST /v1/grafana), guarda o payload no MinIO e submete o WorkflowTemplate alert-triage no Argo.
+# Secret criado à mão, nunca no Git (comando no README): `intake-adapter` (intake-secret, minio-access-key, minio-secret-key).
+# O token do Argo vem do Secret `intake-adapter-argo-token`, que o próprio k3s preenche (tipo service-account-token); o valor nunca passa pelo Git.
+# shortcut: token de ServiceAccount sem expiração; para rotacionar, apague o Secret, reaplique e reinicie o Deployment.
+# Kill switch: arquivo `kill` no ConfigMap `intake-flags`. Ausente = desligado. Armar:
+#   kubectl -n lab patch cm intake-flags --type merge -p '{"data":{"kill":"1"}}'    (o kubelet propaga em até ~1 min)
+# Desarmar: kubectl -n lab patch cm intake-flags --type json -p '[{"op":"remove","path":"/data/kill"}]'
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: intake-adapter
+  namespace: lab
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: intake-adapter-argo-token
+  namespace: lab
+  annotations:
+    kubernetes.io/service-account.name: intake-adapter
+type: kubernetes.io/service-account-token
+---
+# O Argo Server (modo client) age na API do cluster com este token: o mínimo para SubmitWorkflow de um template.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: intake-adapter
+  namespace: argo
+rules:
+  - apiGroups: [argoproj.io]
+    resources: [workflows]
+    verbs: [create]
+  - apiGroups: [argoproj.io]
+    resources: [workflowtemplates]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: intake-adapter
+  namespace: argo
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: intake-adapter
+subjects:
+  - kind: ServiceAccount
+    name: intake-adapter
+    namespace: lab
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: intake-flags
+  namespace: lab
+data: {}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: intake-adapter
+  namespace: lab
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: intake-adapter
+  template:
+    metadata:
+      labels:
+        app: intake-adapter
+    spec:
+      serviceAccountName: intake-adapter
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: intake-adapter
+          # Tag provisória em kustomization.yaml: a imagem ainda não foi publicada.
+          image: ghcr.io/open-eda-labs/intake-adapter
+          ports:
+            - containerPort: 8080
+          env:
+            - name: INTAKE_SECRET
+              valueFrom:
+                secretKeyRef: {name: intake-adapter, key: intake-secret}
+            - name: INTAKE_ARGO_TOKEN
+              valueFrom:
+                secretKeyRef: {name: intake-adapter-argo-token, key: token}
+            - name: MINIO_ACCESS_KEY
+              valueFrom:
+                secretKeyRef: {name: intake-adapter, key: minio-access-key}
+            - name: MINIO_SECRET_KEY
+              valueFrom:
+                secretKeyRef: {name: intake-adapter, key: minio-secret-key}
+            - {name: INTAKE_ARGO_SERVER, value: "argo-server.argo.svc:2746"}
+            # shortcut: o certificado do Argo Server é autoassinado no laboratório, então não é verificado; montar a CA e desligar isto quando houver CA própria.
+            - {name: INTAKE_ARGO_INSECURE, value: "true"}
+            - {name: INTAKE_NAMESPACE, value: argo}
+            - {name: INTAKE_TEMPLATE, value: alert-triage}
+            - {name: MINIO_ENDPOINT, value: "minio.lab.svc:9000"}
+            - {name: MINIO_SECURE, value: "false"}
+            - {name: MINIO_BUCKET, value: alert-payloads}
+            - {name: INTAKE_KILL_FILE, value: /etc/intake/flags/kill}
+            # INTAKE_AUDIT_FILE fica ausente: a auditoria sai no stdout.
+          readinessProbe:
+            httpGet: {path: /healthz, port: 8080}
+          livenessProbe:
+            httpGet: {path: /healthz, port: 8080}
+            initialDelaySeconds: 10
+          resources:
+            requests: {cpu: 20m, memory: 32Mi}
+            limits: {memory: 128Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - {name: flags, mountPath: /etc/intake/flags, readOnly: true}
+      volumes:
+        - name: flags
+          configMap:
+            name: intake-flags
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: intake-adapter
+  namespace: lab
+spec:
+  selector:
+    app: intake-adapter
+  ports:
+    - port: 8080
+---
+# Entrada só do Grafana (mesmo namespace); saída só DNS, MinIO e Argo Server. A política argo/workflow-pods não alcança estes pods (outro namespace e outro seletor).
+# shortcut: nunca observada em cluster; presume que o CNI do k3s aplica NetworkPolicy.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: intake-adapter
+  namespace: lab
+spec:
+  podSelector:
+    matchLabels:
+      app: intake-adapter
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: grafana
+      ports:
+        - {protocol: TCP, port: 8080}
+  egress:
+    - ports:
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}
+    - to:
+        - podSelector:
+            matchLabels:
+              app: minio
+      ports:
+        - {protocol: TCP, port: 9000}
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: argo
+          podSelector:
+            matchLabels:
+              app: argo-server
+      ports:
+        - {protocol: TCP, port: 2746}

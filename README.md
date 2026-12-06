@@ -42,6 +42,8 @@ Pinadas em `Makefile` (k3s e Argo, baixados e conferidos por `sha256` contra `ch
 | InfluxDB OSS | 2.9.1 | https://hub.docker.com/v2/repositories/library/influxdb/tags | conferida em 2026-11-15; digest conferido no registry |
 | Grafana OSS | 13.0.2 (`grafana/grafana-oss`) | https://hub.docker.com/v2/repositories/grafana/grafana-oss/tags | conferida em 2026-11-15; digest conferido no registry |
 | MLflow | v3.18.0 (`ghcr.io/mlflow/mlflow`) | https://pypi.org/pypi/mlflow/json (3.18.0, de 03/11/2026) e o manifesto da imagem em ghcr.io | conferida em 2026-11-15 |
+| MinIO | `RELEASE.2025-09-07T16-13-09Z` (`quay.io/minio/minio`) | lembrada, **não conferida**: quay.io e Docker Hub exigiram autenticação em 2026-12-06 | tag não conferida; **digest pendente**; o projeto pode ter parado de publicar imagens no registry, confira antes do `make up` |
+| intake-adapter | tag `pendente` (`ghcr.io/open-eda-labs/intake-adapter`) | repositório `intake-adapter` | **pendente: imagem não publicada** (o CI só builda); sem digest |
 | curl (só no `check-model.sh`) | 8.23.0 | https://hub.docker.com/v2/repositories/curlimages/curl/tags | conferida em 2026-11-15; digest conferido |
 | kubeconform (só no CI) | v0.8.0 | https://proxy.golang.org/github.com/yannh/kubeconform/@latest | conferida em 2026-11-15 |
 
@@ -56,12 +58,32 @@ Compatibilidade do Argo v4.1.6 e das imagens com o Kubernetes 1.37 do k3s: não 
 | InfluxDB OSS 2.x | Séries do replay (D-34); bucket `replay` na org `lab` |
 | Grafana OSS | Painéis do laboratório, com o datasource do InfluxDB (Flux) provisionado |
 | MLflow | Rastreio e avaliação (D-32); SQLite e artefatos em volume; sem autenticação, por isso só ClusterIP e port-forward, nunca exposto fora do cluster; dado D3 nunca vai para lá (D-42); não é trilha de auditoria |
+| MinIO | Guarda o payload bruto dos alertas no bucket `alert-payloads` (pasta criada por um initContainer); 1 pod, volume de 5 Gi, só ClusterIP, HTTP sem TLS |
+| intake-adapter | Recebe o webhook do Grafana (`POST /v1/grafana`, só de pods do Grafana), grava o payload no MinIO e submete o WorkflowTemplate `alert-triage` no Argo Server por gRPC; RBAC mínimo no `argo` (criar `workflows`, ler `workflowtemplates`); kill switch por arquivo |
 | `check-model.sh` | De um pod efêmero, chama `/v1/chat/completions` do modelo (R-26, Q-10) |
 | `footprint.sh` | Mede RAM e VRAM e grava `footprint.md` com a data |
 
 Segredos: `make up` gera as senhas e o token com `openssl rand` e cria o Secret `lab-credentials`; nada disso entra no Git. Volumes: `local-path` do k3s (StorageClass padrão).
 
 Não incluídos (opcionais de P2, fora do caminho mínimo): LiteLLM, Postgres, OTel Collector e Tailscale para o desktop.
+
+## MinIO e intake-adapter
+
+Os Secrets abaixo **não são criados pelo `make up`** e nunca entram no Git; crie antes de aplicar (o `Makefile` não foi alterado). Os valores são exemplos de geração:
+
+```sh
+MINIO_USER=intake; MINIO_PASS=$(openssl rand -hex 16)
+kubectl -n lab create secret generic minio-credentials --from-literal=root-user="$MINIO_USER" --from-literal=root-password="$MINIO_PASS"
+kubectl -n lab create secret generic intake-adapter --from-literal=intake-secret="$(openssl rand -hex 32)" --from-literal=minio-access-key="$MINIO_USER" --from-literal=minio-secret-key="$MINIO_PASS"
+```
+
+`intake-secret` é o segredo HMAC do contact point de webhook do Grafana: configure o mesmo valor lá. O token do Argo vem do Secret `intake-adapter-argo-token` (tipo service-account-token, preenchido pelo k3s), sem passo manual.
+
+Kill switch: o arquivo `kill` no ConfigMap `intake-flags`; ausente = desligado. Armar: `kubectl -n lab patch cm intake-flags --type merge -p '{"data":{"kill":"1"}}'` (propaga em até ~1 min). Desarmar: `kubectl -n lab patch cm intake-flags --type json -p '[{"op":"remove","path":"/data/kill"}]'`.
+
+Atalhos registrados nos manifests (`shortcut:`): `INTAKE_ARGO_INSECURE=true` porque o certificado do Argo Server é autoassinado no laboratório; o app usa a credencial root do MinIO; token de ServiceAccount sem expiração; MinIO sem TLS nem NetworkPolicy própria.
+
+Sem imagem publicada do `intake-adapter`, o Deployment fica em `ImagePullBackOff`: publique e troque `newTag` e `digest` em `k8s/kustomization.yaml`. Nada disso foi aplicado em cluster. Validado só com kubeconform (`-strict`, Kubernetes 1.37.2) em `minio.yaml` e `intake-adapter.yaml`; `kubectl` não existe nesta sessão e o `kustomize build` não foi rodado, então os `images:` novos nunca foram renderizados. Não verificado: o initContainer presume `mkdir` na imagem do MinIO; o modo de autenticação client do Argo Server aceitar o token de ServiceAccount e o RBAC mínimo bastar para `SubmitWorkflow`; o UID 65532 casar com a imagem do adapter; a política de rede em cluster.
 
 ## Demo-service e InfluxDB
 
