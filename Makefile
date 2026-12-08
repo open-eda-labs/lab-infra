@@ -50,6 +50,14 @@ up:
 	    "--from-literal=minio-secret-key=$$(printf %s "$$P" | base64 -d)" | kubectl -n lab $$V -f - || exit 1; \
 	fi
 	kubectl apply -k k8s
+	# Triagem (ADR-0013): o par do MinIO no namespace argo, recriado a cada subida para seguir o minio-credentials (sem apply, pela anotação).
+	U=$$(kubectl -n lab get secret minio-credentials -o jsonpath='{.data.root-user}' | base64 -d) || exit 1; \
+	P=$$(kubectl -n lab get secret minio-credentials -o jsonpath='{.data.root-password}' | base64 -d) || exit 1; \
+	kubectl -n argo delete secret alert-triage-minio --ignore-not-found && \
+	kubectl -n argo create secret generic alert-triage-minio "--from-literal=access-key=$$U" "--from-literal=secret-key=$$P"
+	# Ollama no Windows: o Service argo/ollama aponta para o IP do host visto do WSL2 (o mesmo do check-model.sh), que muda a cada boot.
+	G=$$(ip route show default | awk '{print $$3; exit}'); [ -n "$$G" ] || { echo "sem rota padrão: não achei o IP do Windows" >&2; exit 1; }; \
+	printf '{"apiVersion":"discovery.k8s.io/v1","kind":"EndpointSlice","metadata":{"name":"ollama-host","namespace":"argo","labels":{"kubernetes.io/service-name":"ollama"}},"addressType":"IPv4","ports":[{"name":"http","port":11434,"protocol":"TCP"}],"endpoints":[{"addresses":["%s"]}]}' "$$G" | kubectl apply -f -
 	test "$$(kubectl -n argo get deploy argo-server -o jsonpath={.spec.replicas})" = 2 || { echo "o patch de 2 réplicas do argo-server não pegou"; exit 1; }
 	for d in argo/workflow-controller argo/argo-server lab/influxdb lab/grafana lab/mlflow lab/minio; do kubectl -n $${d%%/*} rollout status deploy/$${d##*/} --timeout=300s || exit 1; done
 	@echo "intake-adapter não é esperado: a imagem ainda não foi publicada (README). Depois de publicar: kubectl -n lab rollout status deploy/intake-adapter"

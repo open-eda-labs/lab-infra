@@ -1,7 +1,7 @@
 # MinIO de 1 pod para o payload bruto dos alertas (intake-adapter). Só ClusterIP, HTTP puro dentro do cluster.
 # Credencial fora do Git: o Secret `minio-credentials` é criado à mão (comando no README):
 #   kubectl -n lab create secret generic minio-credentials --from-literal=root-user=... --from-literal=root-password=...
-# shortcut: o intake-adapter usa a credencial root do MinIO; trocar por um usuário só com PutObject no bucket quando houver mais de um cliente.
+# shortcut: o intake-adapter e a triagem (Secret alert-triage-minio, no argo) usam a credencial root do MinIO; já são dois clientes: trocar por usuários só com PutObject (adapter) e GetObject (triagem) no bucket antes do G-P3.
 # shortcut: sem TLS e sem NetworkPolicy própria no MinIO (o namespace lab não tem default-deny); acrescentar ao endurecer o laboratório.
 apiVersion: v1
 kind: PersistentVolumeClaim

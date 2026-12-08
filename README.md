@@ -85,13 +85,23 @@ Atalhos registrados nos manifests (`shortcut:`): `INTAKE_ARGO_INSECURE=true` por
 
 Sem imagem publicada do `intake-adapter`, o Deployment fica em `ImagePullBackOff` e o `make up` não o espera (só o `minio`; imprime um aviso): publique e troque `newTag` e `digest` em `k8s/kustomization.yaml`. Nada disso foi aplicado em cluster. Validado só com kubeconform (`-strict`, Kubernetes 1.37.2) em `minio.yaml` e `intake-adapter.yaml`; `kubectl` não existe nesta sessão e o `kustomize build` não foi rodado, então os `images:` novos nunca foram renderizados. Não verificado: o initContainer presume `mkdir` na imagem do MinIO; o modo de autenticação client do Argo Server aceitar o token de ServiceAccount e o RBAC mínimo bastar para `SubmitWorkflow`; o UID 65532 casar com a imagem do adapter; a política de rede em cluster.
 
+## Triagem (alert-triage)
+
+O `make up` prepara o namespace `argo` para o `WorkflowTemplate` `alert-triage` do agent-workflows (ADR-0013):
+
+- Secret `alert-triage-minio` (`access-key`, `secret-key`), com o mesmo par do `minio-credentials`, recriado a cada subida. Os passos leem o evento normalizado em `minio.lab.svc:9000`.
+- Service `ollama` (`ollama.argo.svc:11434`), sem seletor, e o EndpointSlice `ollama-host` com o IP do Windows visto do WSL2, reescrito a cada subida.
+- Saída dos pods de Workflow para o MinIO (9000) e para a porta 11434 (`k8s/networkpolicy.yaml`).
+
+Ficam à mão, no namespace `argo`, a partir do agent-workflows: `kubectl -n argo apply -f workflows/rbac.yaml -f workflows/alert-triage.yaml`, o Secret `slack-webhook` (`url`, o incoming webhook) e, se o modelo pedir chave, `alert-triage-model` (`key`). Nada disso rodou em cluster; os manifests novos só passaram por parse de YAML (kubeconform não estava disponível nesta sessão).
+
 ## Demo-service e InfluxDB
 
 O demo-service envia métricas com `INFLUX_URL=http://influxdb.lab.svc:8086/api/v2/write?org=lab&bucket=replay&precision=ms` e `INFLUX_TOKEN` igual à chave `influx-token` do Secret `lab-credentials` (de fora do cluster, use um port-forward e `127.0.0.1`). O envio com token está coberto por teste no demo-service; a escrita contra o InfluxDB real nunca foi executada.
 
 ## Rede dos Workflows
 
-`k8s/networkpolicy.yaml` vale para todo pod de Workflow do Argo: nenhuma entrada; saída só para DNS, HTTPS e a API do cluster. `NetworkPolicy` não filtra por nome de domínio, então restringir a saída a Maven Central e OSV exige um proxy de saída ou outro CNI; isso não está feito. O efeito da política nunca foi observado em cluster.
+`k8s/networkpolicy.yaml` vale para todo pod de Workflow do Argo: nenhuma entrada; saída só para DNS, HTTPS, a API do cluster, o MinIO e a porta 11434 do Ollama (qualquer destino, porque o IP do Windows muda a cada boot). `NetworkPolicy` não filtra por nome de domínio, então restringir a saída a Maven Central e OSV exige um proxy de saída ou outro CNI; isso não está feito. O efeito da política nunca foi observado em cluster.
 
 Em VM aninhada (k3d, alguns WSL2), a VXLAN do flannel pode falhar com `operation not supported`; uma revisão externa precisou de `--flannel-backend=host-gw`. Se os pods não se alcançarem, acrescente essa opção a `K3S_FLAGS` no `Makefile`.
 

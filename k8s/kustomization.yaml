@@ -10,6 +10,7 @@ resources:
   - minio.yaml
   - intake-adapter.yaml
   - networkpolicy.yaml
+  - ollama.yaml
 
 replicas:
   - name: argo-server

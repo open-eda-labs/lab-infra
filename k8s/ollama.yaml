@@ -1,0 +1,13 @@
+# O Ollama roda no Windows (README), fora do cluster. Este Service sem seletor dá aos passos da triagem
+# um nome fixo (ollama.argo.svc:11434); o EndpointSlice com o IP do host é escrito pelo `make up`,
+# porque o IP do Windows visto do WSL2 muda a cada boot.
+apiVersion: v1
+kind: Service
+metadata:
+  name: ollama
+  namespace: argo
+spec:
+  ports:
+    - name: http
+      port: 11434
+      protocol: TCP
