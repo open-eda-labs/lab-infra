@@ -8,6 +8,7 @@ resources:
   - grafana.yaml
   - mlflow.yaml
   - minio.yaml
+  - minio-users.yaml
   - intake-adapter.yaml
   - networkpolicy.yaml
   - ollama.yaml
@@ -29,6 +30,9 @@ images:
   # MinIO: tag e digest NÃO conferidos (quay.io e Docker Hub exigiram autenticação em 2026-12-06); digest pendente.
   - name: quay.io/minio/minio
     newTag: RELEASE.2025-09-07T16-13-09Z
+  # mc (Job minio-users): tag e digest NÃO conferidos, pela mesma razão do MinIO.
+  - name: quay.io/minio/mc
+    newTag: RELEASE.2025-08-13T08-35-41Z
   # intake-adapter: pendente, imagem não publicada (o CI só builda). Tag provisória; trocar por tag + digest após a primeira publicação.
   - name: ghcr.io/open-eda-labs/intake-adapter
     newTag: pendente

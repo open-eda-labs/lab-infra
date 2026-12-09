@@ -43,6 +43,7 @@ Pinadas em `Makefile` (k3s e Argo, baixados e conferidos por `sha256` contra `ch
 | Grafana OSS | 13.0.2 (`grafana/grafana-oss`) | https://hub.docker.com/v2/repositories/grafana/grafana-oss/tags | conferida em 2026-11-15; digest conferido no registry |
 | MLflow | v3.18.0 (`ghcr.io/mlflow/mlflow`) | https://pypi.org/pypi/mlflow/json (3.18.0, de 03/11/2026) e o manifesto da imagem em ghcr.io | conferida em 2026-11-15 |
 | MinIO | `RELEASE.2025-09-07T16-13-09Z` (`quay.io/minio/minio`) | lembrada, **não conferida**: quay.io e Docker Hub exigiram autenticação em 2026-12-06 | tag não conferida; **digest pendente**; o projeto pode ter parado de publicar imagens no registry, confira antes do `make up` |
+| mc (Job `minio-users`) | `RELEASE.2025-08-13T08-35-41Z` (`quay.io/minio/mc`) | lembrada, **não conferida** (mesma razão do MinIO) | tag não conferida; **digest pendente** |
 | intake-adapter | tag `pendente` (`ghcr.io/open-eda-labs/intake-adapter`) | repositório `intake-adapter` | **pendente: imagem não publicada** (o CI só builda); sem digest |
 | curl (só no `check-model.sh`) | 8.23.0 | https://hub.docker.com/v2/repositories/curlimages/curl/tags | conferida em 2026-11-15; digest conferido |
 | kubeconform (só no CI) | v0.8.0 | https://proxy.golang.org/github.com/yannh/kubeconform/@latest | conferida em 2026-11-15 |
@@ -69,19 +70,27 @@ Não incluídos (opcionais de P2, fora do caminho mínimo): LiteLLM, Postgres, O
 
 ## MinIO e intake-adapter
 
-O `make up` cria os Secrets `minio-credentials` e `intake-adapter` se ainda não existem (valores com `openssl rand`, nunca no Git; a chave do MinIO do adapter é a mesma do `minio-credentials`). Se só o `minio-credentials` falta, ele nasce com par novo. A cada subida, se o par do MinIO no `intake-adapter` difere do `minio-credentials`, o `intake-adapter` é reescrito no lugar com esse par, mantendo o `intake-secret`. Se o `intake-adapter` existe sem a chave `intake-secret`, ou o `minio-credentials` está sem `root-user` ou `root-password`, o `make up` para com erro. Os comandos manuais abaixo são a referência do formato (use-os para recriar ou rotacionar):
+O `make up` cria os Secrets `minio-credentials` (root), `minio-users` (pares dos dois usuários) e `intake-adapter` se ainda não existem (valores com `openssl rand`, nunca no Git). O root só é usado pelo Job `minio-users` (`k8s/minio-users.yaml`), que roda a cada subida e cria ou atualiza dois usuários com o mínimo:
+
+| Usuário | Policy | Pode |
+| --- | --- | --- |
+| `intake-adapter` | `alert-payloads-put` | `PutObject` em `alert-payloads/*`; não lê, não lista, não apaga |
+| `alert-triage` | `alert-payloads-get-events` | `GetObject` em `alert-payloads/events/*`; não lê o corpo bruto (`grafana/`), não grava, não lista |
+
+A cada subida, se o par do MinIO no `intake-adapter` difere do par do adapter no `minio-users`, o `intake-adapter` é reescrito no lugar com esse par, mantendo o `intake-secret`. Se o `intake-adapter` existe sem a chave `intake-secret`, ou o `minio-users` está sem alguma das chaves, o `make up` para com erro. Os comandos manuais abaixo são a referência do formato (use-os para recriar ou rotacionar; depois, `make up` de novo):
 
 ```sh
-MINIO_USER=intake; MINIO_PASS=$(openssl rand -hex 16)
-kubectl -n lab create secret generic minio-credentials --from-literal=root-user="$MINIO_USER" --from-literal=root-password="$MINIO_PASS"
-kubectl -n lab create secret generic intake-adapter --from-literal=intake-secret="$(openssl rand -hex 32)" --from-literal=minio-access-key="$MINIO_USER" --from-literal=minio-secret-key="$MINIO_PASS"
+kubectl -n lab create secret generic minio-credentials --from-literal=root-user=intake --from-literal=root-password="$(openssl rand -hex 16)"
+kubectl -n lab create secret generic minio-users --from-literal=adapter-access-key=intake-adapter --from-literal=adapter-secret-key="$(openssl rand -hex 16)" --from-literal=triage-access-key=alert-triage --from-literal=triage-secret-key="$(openssl rand -hex 16)"
 ```
+
+O script do Job foi testado contra um MinIO local compilado do código-fonte (o projeto não distribui mais binários, HTTP 410 em `dl.min.io`): as duas policies, idempotência (duas execuções), rotação de senha, e os clientes reais (`minio-go` do adapter grava; o cliente Python da triagem lê `events/` e é negado em `grafana/`). Não testado com a tag de imagem do `mc` fixada aqui (não conferida no registry).
 
 `intake-secret` é o segredo HMAC do contact point de webhook do Grafana: configure o mesmo valor lá. O token do Argo vem do Secret `intake-adapter-argo-token` (tipo service-account-token, preenchido pelo k3s), sem passo manual.
 
 Kill switch: o arquivo `kill` no ConfigMap `intake-flags`; ausente = desligado. Armar: `kubectl -n lab patch cm intake-flags --type merge -p '{"data":{"kill":"1"}}'` (propaga em até ~1 min). Desarmar: `kubectl -n lab patch cm intake-flags --type json -p '[{"op":"remove","path":"/data/kill"}]'`.
 
-Atalhos registrados nos manifests (`shortcut:`): `INTAKE_ARGO_INSECURE=true` porque o certificado do Argo Server é autoassinado no laboratório; o app usa a credencial root do MinIO; token de ServiceAccount sem expiração; MinIO sem TLS nem NetworkPolicy própria.
+Atalhos registrados nos manifests (`shortcut:`): `INTAKE_ARGO_INSECURE=true` porque o certificado do Argo Server é autoassinado no laboratório; token de ServiceAccount sem expiração; MinIO sem TLS nem NetworkPolicy própria.
 
 Sem imagem publicada do `intake-adapter`, o Deployment fica em `ImagePullBackOff` e o `make up` não o espera (só o `minio`; imprime um aviso): publique e troque `newTag` e `digest` em `k8s/kustomization.yaml`. Nada disso foi aplicado em cluster. Validado só com kubeconform (`-strict`, Kubernetes 1.37.2) em `minio.yaml` e `intake-adapter.yaml`; `kubectl` não existe nesta sessão e o `kustomize build` não foi rodado, então os `images:` novos nunca foram renderizados. Não verificado: o initContainer presume `mkdir` na imagem do MinIO; o modo de autenticação client do Argo Server aceitar o token de ServiceAccount e o RBAC mínimo bastar para `SubmitWorkflow`; o UID 65532 casar com a imagem do adapter; a política de rede em cluster.
 
@@ -89,7 +98,7 @@ Sem imagem publicada do `intake-adapter`, o Deployment fica em `ImagePullBackOff
 
 O `make up` prepara o namespace `argo` para o `WorkflowTemplate` `alert-triage` do agent-workflows (ADR-0013):
 
-- Secret `alert-triage-minio` (`access-key`, `secret-key`), com o mesmo par do `minio-credentials`, recriado a cada subida. Os passos leem o evento normalizado em `minio.lab.svc:9000`.
+- Secret `alert-triage-minio` (`access-key`, `secret-key`), com o par do usuário só-leitura `alert-triage` do `minio-users`, recriado a cada subida. Os passos leem o evento normalizado em `minio.lab.svc:9000`.
 - Service `ollama` (`ollama.argo.svc:11434`), sem seletor, e o EndpointSlice `ollama-host` com o IP do Windows visto do WSL2, reescrito a cada subida.
 - Saída dos pods de Workflow para o MinIO (9000) e para a porta 11434 (`k8s/networkpolicy.yaml`).
 
