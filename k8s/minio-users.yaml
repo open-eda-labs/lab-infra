@@ -14,6 +14,7 @@ data:
   users.sh: |
     set -eu
     mc alias set lab "$MINIO_URL" "$ROOT_USER" "$ROOT_PASSWORD" >/dev/null
+    mc mb --ignore-existing lab/alert-payloads
     grant() { # usuário, senha, policy
       mc admin policy create lab "$3" "/etc/minio-users/$3.json"
       mc admin user add lab "$1" "$2"

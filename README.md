@@ -59,7 +59,7 @@ Compatibilidade do Argo v4.1.6 e das imagens com o Kubernetes 1.37 do k3s: não 
 | InfluxDB OSS 2.x | Séries do replay (D-34); bucket `replay` na org `lab` |
 | Grafana OSS | Painéis do laboratório, com o datasource do InfluxDB (Flux) provisionado |
 | MLflow | Rastreio e avaliação (D-32); SQLite e artefatos em volume; sem autenticação, por isso só ClusterIP e port-forward, nunca exposto fora do cluster; dado D3 nunca vai para lá (D-42); não é trilha de auditoria |
-| MinIO | Guarda o payload bruto dos alertas no bucket `alert-payloads` (pasta criada por um initContainer); 1 pod, volume de 5 Gi, só ClusterIP, HTTP sem TLS |
+| MinIO | Guarda o payload bruto dos alertas no bucket `alert-payloads` (criado pelo Job `minio-users`); 1 pod, volume de 5 Gi, só ClusterIP, HTTP sem TLS |
 | intake-adapter | Recebe o webhook do Grafana (`POST /v1/grafana`, só de pods do Grafana), grava o payload no MinIO e submete o WorkflowTemplate `alert-triage` no Argo Server por gRPC; RBAC mínimo no `argo` (criar `workflows`, ler `workflowtemplates`); kill switch por arquivo |
 | `check-model.sh` | De um pod efêmero, chama `/v1/chat/completions` do modelo (R-26, Q-10) |
 | `footprint.sh` | Mede RAM e VRAM e grava `footprint.md` com a data |
@@ -70,7 +70,7 @@ Não incluídos (opcionais de P2, fora do caminho mínimo): LiteLLM, Postgres, O
 
 ## MinIO e intake-adapter
 
-O `make up` cria os Secrets `minio-credentials` (root), `minio-users` (pares dos dois usuários) e `intake-adapter` se ainda não existem (valores com `openssl rand`, nunca no Git). O root só é usado pelo Job `minio-users` (`k8s/minio-users.yaml`), que roda a cada subida e cria ou atualiza dois usuários com o mínimo:
+O `make up` cria os Secrets `minio-credentials` (root), `minio-users` (pares dos dois usuários) e `intake-adapter` se ainda não existem (valores com `openssl rand`, nunca no Git). O root só é usado pelo Job `minio-users` (`k8s/minio-users.yaml`), que roda a cada subida, cria o bucket `alert-payloads` se faltar e cria ou atualiza dois usuários com o mínimo:
 
 | Usuário | Policy | Pode |
 | --- | --- | --- |
@@ -92,7 +92,7 @@ Kill switch: o arquivo `kill` no ConfigMap `intake-flags`; ausente = desligado. 
 
 Atalhos registrados nos manifests (`shortcut:`): `INTAKE_ARGO_INSECURE=true` porque o certificado do Argo Server é autoassinado no laboratório; token de ServiceAccount sem expiração; MinIO sem TLS nem NetworkPolicy própria.
 
-Sem imagem publicada do `intake-adapter`, o Deployment fica em `ImagePullBackOff` e o `make up` não o espera (só o `minio`; imprime um aviso): publique e troque `newTag` e `digest` em `k8s/kustomization.yaml`. Nada disso foi aplicado em cluster. Validado só com kubeconform (`-strict`, Kubernetes 1.37.2) em `minio.yaml` e `intake-adapter.yaml`; `kubectl` não existe nesta sessão e o `kustomize build` não foi rodado, então os `images:` novos nunca foram renderizados. Não verificado: o initContainer presume `mkdir` na imagem do MinIO; o modo de autenticação client do Argo Server aceitar o token de ServiceAccount e o RBAC mínimo bastar para `SubmitWorkflow`; o UID 65532 casar com a imagem do adapter; a política de rede em cluster.
+Sem imagem publicada do `intake-adapter`, o Deployment fica em `ImagePullBackOff` e o `make up` não o espera (só o `minio`; imprime um aviso): publique e troque `newTag` e `digest` em `k8s/kustomization.yaml`. Nada disso foi aplicado em cluster. Validado só com kubeconform (`-strict`, Kubernetes 1.37.2) em `minio.yaml` e `intake-adapter.yaml`; `kubectl` não existe nesta sessão e o `kustomize build` não foi rodado, então os `images:` novos nunca foram renderizados. Não verificado: o modo de autenticação client do Argo Server aceitar o token de ServiceAccount e o RBAC mínimo bastar para `SubmitWorkflow`; o UID 65532 casar com a imagem do adapter; a política de rede em cluster.
 
 ## Triagem (alert-triage)
 

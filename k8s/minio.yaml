@@ -38,20 +38,6 @@ spec:
         fsGroup: 1000
         seccompProfile:
           type: RuntimeDefault
-      initContainers:
-        # shortcut: o MinIO trata cada pasta de primeiro nível em /data como bucket; criar a pasta evita um Job com `mc` (e uma segunda imagem). Presume `mkdir` na imagem; se faltar, usar um Job com `mc mb`.
-        - name: bucket
-          image: quay.io/minio/minio
-          command: [mkdir, -p, /data/alert-payloads]
-          resources:
-            requests: {cpu: 10m, memory: 16Mi}
-            limits: {memory: 64Mi}
-          securityContext:
-            allowPrivilegeEscalation: false
-            capabilities:
-              drop: [ALL]
-          volumeMounts:
-            - {name: data, mountPath: /data}
       containers:
         - name: minio
           image: quay.io/minio/minio
