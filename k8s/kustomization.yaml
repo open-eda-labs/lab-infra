@@ -27,12 +27,9 @@ images:
   - name: ghcr.io/mlflow/mlflow
     newTag: v3.18.0
     digest: sha256:257204c77980b0f3450a26eb6089e487603fcdd4509529eadaf88f90669f5c13
-  # MinIO: tag e digest NÃO conferidos (quay.io e Docker Hub exigiram autenticação em 2026-12-06); digest pendente.
-  - name: quay.io/minio/minio
-    newTag: RELEASE.2025-09-07T16-13-09Z
-  # mc (Job minio-users): tag e digest NÃO conferidos, pela mesma razão do MinIO.
-  - name: quay.io/minio/mc
-    newTag: RELEASE.2025-08-13T08-35-41Z
+  # MinIO e mc: imagem própria construída do código-fonte (images/minio, ADR-0014), publicada pela tag git minio-<tag>; digest pendente até a publicação.
+  - name: ghcr.io/open-eda-labs/minio
+    newTag: RELEASE.2025-10-15T17-29-55Z
   # intake-adapter: pendente, imagem não publicada (o CI só builda). Tag provisória; trocar por tag + digest após a primeira publicação.
   - name: ghcr.io/open-eda-labs/intake-adapter
     newTag: pendente

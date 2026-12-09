@@ -42,7 +42,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: mc
-          image: quay.io/minio/mc
+          image: ghcr.io/open-eda-labs/minio  # a mesma imagem traz o mc (images/minio)
           command: [sh, /etc/minio-users/users.sh]
           env:
             - {name: MINIO_URL, value: "http://minio.lab.svc:9000"}

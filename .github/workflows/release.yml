@@ -1,0 +1,30 @@
+name: release
+
+# Tag minio-<tag da MinIO> (feita por humano, ex.: minio-RELEASE.2025-10-15T17-29-55Z) publica images/minio no GHCR da org (ADR-0014);
+# o k8s/kustomization.yaml fixa o digest impresso no resumo.
+on:
+  push:
+    tags: ['minio-*']
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  minio:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      # Pendência: pinar por SHA de commit (D-40).
+      - uses: actions/checkout@v4.2.2
+        with:
+          persist-credentials: false
+      - name: build e push
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          IMAGE="ghcr.io/open-eda-labs/minio:${GITHUB_REF_NAME#minio-}"
+          echo "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker build --tag "$IMAGE" images/minio
+          docker push "$IMAGE"
+          echo "Publicada: \`$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE")\`" >> "$GITHUB_STEP_SUMMARY"
