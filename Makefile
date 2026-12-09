@@ -55,7 +55,8 @@ up:
 	fi
 	# O Job minio-users é imutável e idempotente: removido aqui para rodar de novo a cada subida.
 	kubectl -n lab delete job minio-users --ignore-not-found
-	kubectl apply -k k8s
+	# Server-side: os CRDs do Argo v4 passam de 256 KiB e o apply client-side estoura a anotação last-applied.
+	kubectl apply --server-side -k k8s
 	# Triagem (ADR-0013): o par do usuário só-leitura no namespace argo, recriado a cada subida para seguir o minio-users (sem apply, pela anotação).
 	U=$$(kubectl -n lab get secret minio-users -o jsonpath='{.data.triage-access-key}' | base64 -d) || exit 1; \
 	P=$$(kubectl -n lab get secret minio-users -o jsonpath='{.data.triage-secret-key}' | base64 -d) || exit 1; \
