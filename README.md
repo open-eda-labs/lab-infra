@@ -83,7 +83,7 @@ kubectl -n lab create secret generic minio-credentials --from-literal=root-user=
 kubectl -n lab create secret generic minio-users --from-literal=adapter-access-key=intake-adapter --from-literal=adapter-secret-key="$(openssl rand -hex 16)" --from-literal=triage-access-key=alert-triage --from-literal=triage-secret-key="$(openssl rand -hex 16)"
 ```
 
-O script do Job foi testado contra um MinIO local compilado do código-fonte (o projeto não distribui mais binários, HTTP 410 em `dl.min.io`): as duas policies, idempotência (duas execuções), rotação de senha, e os clientes reais (`minio-go` do adapter grava; o cliente Python da triagem lê `events/` e é negado em `grafana/`). Não testado com a tag de imagem do `mc` fixada aqui (não conferida no registry).
+O script do Job foi testado contra um MinIO local compilado do código-fonte (o projeto não distribui mais binários, HTTP 410 em `dl.min.io`): as duas policies, idempotência (duas execuções), rotação de senha, e os clientes reais (`minio-go` do adapter grava; o cliente Python da triagem lê `events/` e é negado em `grafana/`). O `mc` vem da mesma imagem própria; a tag `RELEASE.2025-08-13T08-35-41Z` foi conferida de novo no git da MinIO em 2026-12-10 e aponta para o commit `7394ce0d` do `Dockerfile`.
 
 `intake-secret` é o segredo HMAC do contact point de webhook do Grafana: configure o mesmo valor lá. O token do Argo vem do Secret `intake-adapter-argo-token` (tipo service-account-token, preenchido pelo k3s), sem passo manual.
 
