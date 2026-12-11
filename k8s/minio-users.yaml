@@ -1,0 +1,78 @@
+# Usuários do MinIO com o mínimo (D-40): o intake-adapter só grava (PutObject) e a triagem só lê os eventos normalizados (GetObject em events/).
+# O root fica só com este Job. Chaves no Secret `minio-users`, criado pelo `make up` (nunca no Git).
+# O `make up` apaga e reaplica o Job a cada subida; o script é idempotente (policy create e user add sobrescrevem, attach repetido é ignorado).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: minio-users
+  namespace: lab
+data:
+  alert-payloads-put.json: |
+    {"Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Action": ["s3:PutObject"], "Resource": ["arn:aws:s3:::alert-payloads/*"]}]}
+  alert-payloads-get-events.json: |
+    {"Version": "2012-10-17", "Statement": [{"Effect": "Allow", "Action": ["s3:GetObject"], "Resource": ["arn:aws:s3:::alert-payloads/events/*"]}]}
+  users.sh: |
+    set -eu
+    mc alias set lab "$MINIO_URL" "$ROOT_USER" "$ROOT_PASSWORD" >/dev/null
+    mc mb --ignore-existing lab/alert-payloads
+    grant() { # usuário, senha, policy
+      mc admin policy create lab "$3" "/etc/minio-users/$3.json"
+      mc admin user add lab "$1" "$2"
+      mc admin user info lab "$1" --json | grep -q "\"$3\"" || mc admin policy attach lab "$3" --user "$1"
+    }
+    grant "$ADAPTER_KEY" "$ADAPTER_SECRET" alert-payloads-put
+    grant "$TRIAGE_KEY" "$TRIAGE_SECRET" alert-payloads-get-events
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: minio-users
+  namespace: lab
+spec:
+  backoffLimit: 10
+  ttlSecondsAfterFinished: 86400
+  template:
+    spec:
+      restartPolicy: OnFailure
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: mc
+          image: ghcr.io/open-eda-labs/minio  # a mesma imagem traz o mc (images/minio)
+          command: [sh, /etc/minio-users/users.sh]
+          env:
+            - {name: MINIO_URL, value: "http://minio.lab.svc:9000"}
+            # mc grava o alias em $HOME/.mc.
+            - {name: HOME, value: /tmp}
+            - name: ROOT_USER
+              valueFrom: {secretKeyRef: {name: minio-credentials, key: root-user}}
+            - name: ROOT_PASSWORD
+              valueFrom: {secretKeyRef: {name: minio-credentials, key: root-password}}
+            - name: ADAPTER_KEY
+              valueFrom: {secretKeyRef: {name: minio-users, key: adapter-access-key}}
+            - name: ADAPTER_SECRET
+              valueFrom: {secretKeyRef: {name: minio-users, key: adapter-secret-key}}
+            - name: TRIAGE_KEY
+              valueFrom: {secretKeyRef: {name: minio-users, key: triage-access-key}}
+            - name: TRIAGE_SECRET
+              valueFrom: {secretKeyRef: {name: minio-users, key: triage-secret-key}}
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {memory: 128Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - {name: script, mountPath: /etc/minio-users}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: script
+          configMap: {name: minio-users}
+        - name: tmp
+          emptyDir: {}

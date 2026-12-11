@@ -50,6 +50,9 @@ spec:
           env:
             - name: HOME
               value: /tmp
+            # Sem isso o 3.18 sobe 8 consumidores huey (~1,8 GiB) e estoura o limite; o lab só usa tracking.
+            - name: MLFLOW_SERVER_ENABLE_JOB_EXECUTION
+              value: "false"
             # O MLflow 3.x recusa Host que não seja localhost ou IP privado (HTTP 403 para mlflow.lab.svc).
             - name: MLFLOW_SERVER_ALLOWED_HOSTS
               value: "mlflow,mlflow:*,mlflow.lab,mlflow.lab:*,mlflow.lab.svc,mlflow.lab.svc:*,mlflow.lab.svc.cluster.local,mlflow.lab.svc.cluster.local:*,localhost,localhost:*,127.0.0.1,127.0.0.1:*"
