@@ -17,10 +17,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      # Pendência: pinar por SHA de commit (D-40).
-      - uses: actions/checkout@v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
       # kubeconform pinada (checksum pelo sumdb do Go); valida só os manifests locais, não o install.yaml do Argo.
       - run: go install github.com/yannh/kubeconform/cmd/kubeconform@v0.8.0
-      - run: $(go env GOPATH)/bin/kubeconform -strict -summary -kubernetes-version 1.37.2 k8s/namespaces.yaml k8s/influxdb.yaml k8s/grafana.yaml k8s/mlflow.yaml k8s/networkpolicy.yaml
+      - run: $(go env GOPATH)/bin/kubeconform -strict -summary -kubernetes-version 1.37.2 k8s/namespaces.yaml k8s/influxdb.yaml k8s/grafana.yaml k8s/mlflow.yaml k8s/minio.yaml k8s/intake-adapter.yaml k8s/networkpolicy.yaml

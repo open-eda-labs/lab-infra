@@ -1,4 +1,6 @@
-# Pods de Workflow do Argo (vuln fixer e triagem): nenhuma entrada; saída só para DNS, HTTPS e a API do cluster.
+# Pods de Workflow do Argo (vuln fixer e triagem): nenhuma entrada; saída só para DNS, HTTPS, a API do cluster,
+# o MinIO (a triagem lê o evento normalizado, ADR-0013) e o Ollama no host Windows.
+# shortcut: a porta 11434 vale para qualquer destino, porque o IP do Windows muda a cada boot; fixar por ipBlock se o IP ficar estável.
 # shortcut: NetworkPolicy não filtra por nome de domínio; restringir a Maven Central e OSV exige um proxy de saída ou outro CNI.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -16,3 +18,13 @@ spec:
         - {protocol: TCP, port: 53}
         - {protocol: TCP, port: 443}
         - {protocol: TCP, port: 6443}
+        - {protocol: TCP, port: 11434}
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: lab
+          podSelector:
+            matchLabels:
+              app: minio
+      ports:
+        - {protocol: TCP, port: 9000}
